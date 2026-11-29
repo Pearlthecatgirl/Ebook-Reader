@@ -26,13 +26,11 @@ using namespace std;
 #define BUTTON_1	9
 #define BUTTON_2	46
 #define BUTTON_3	3
-#define BUTTON_4	8
 
 /* Remap this here, don't remap the above*/
-#define LEFT 	BUTTON_1
-#define RIGHT	BUTTON_2
+#define LEFT_BTN 	BUTTON_1
+#define RIGHT_BTN	BUTTON_2
 #define CONFIRM BUTTON_3
-#define CANCEL	BUTTON_4
 
 #define WIDTH 		240
 #define HEIGHT 		416
@@ -45,20 +43,17 @@ using namespace std;
 		}\
 	} while (0)
 
-static const uint16_t barX=0;
-static const uint16_t barY=0;
-static const uint16_t barH=0;
-static const uint16_t barW=0;
-
 UC8253 *scr = new UC8253(EP_SCK, EP_SDA, EP_RES, EP_DC, EP_CS, EP_BUSY, WIDTH, HEIGHT);
 SPIClass sdSPI(FSPI);
+
+static const uint16_t barX=0, barY=0, barW=239, barH=16;
 
 enum state_t {BOOK, MENU, BAR} state;
 
 struct meta {
 	uint64_t offset;
 	string wd; /*Working directory */
-	uint8_t partial_refresh_count;
+	uint8_t partial_refresh_count, next_state;
 } m;
 
 void sleepMode(void) {
@@ -66,28 +61,62 @@ void sleepMode(void) {
 	FAIL_DELAY(scr->end(), "screen sleep failed");
 }
 
-volatile uint32_t c;
-void IRAM_ATTR counter(void) {
-	c++;
+#define INPUT_BUF_LEN 8
+static uint8_t buf[INPUT_BUF_LEN];
+static size_t bufhead, buftail;
+void bufpush(uint8_t value) {
+	/* Cannibalize the last input */
+	if ((buftail+1)%INPUT_BUF_LEN == bufhead) {
+		buf[(buftail)%INPUT_BUF_LEN]=value;
+	} else {
+		buf[(buftail++)%INPUT_BUF_LEN]=value;
+	}
 }
 
-void drawMenu(void) {
+void bufadd1(void) {bufpush(1);}
+void bufadd2(void) {bufpush(2);}
+void bufadd3(void) {bufpush(3);}
 
+uint8_t bufpop(void) {
+	/* empty q*/
+	if ((bufhead+1)%INPUT_BUF_LEN == buftail) return -1;
+	return buf[(bufhead++)%INPUT_BUF_LEN];
 }
 
 void drawBar(void) {
-	scr->setRAMStartStop();
+	m.next_state=0;
+	scr->setRAMStartStop(barX, barY, barX+barW, barY+barH);
+	scr->rect(barX, barY, barX+barW, barY+barH, BLACK, false);
+	scr->printf(barX+1, barY+((barH-8)>>1), (char *)"%d", 100);
 
+	while (!m.next_state) {
+		delay(100);
+	}
+}
 
+void loop(void){
+	drawBar();
+}
+
+#define PARTIAL_COUNT 5
+void refresh(uint8_t force) {
+	static uint8_t partial_count=0;
+	if ((partial_count++)==PARTIAL_COUNT || !!force) {
+		scr->setrefreshMode(FULL);
+		partial_count=0;
+	}
+	FAIL_DELAY(scr->sendfb(), "Send FB failed");
+	scr->setrefreshMode(FASTPARTIAL);
 }
 
 void setup(void) {
-	pinMode(BUTTON_1, INPUT);
-	pinMode(BUTTON_2, INPUT);
-	pinMode(BUTTON_3, INPUT);
-	pinMode(BUTTON_4, INPUT);
+	pinMode(BUTTON_1, INPUT_PULLUP);
+	pinMode(BUTTON_2, INPUT_PULLUP);
+	pinMode(BUTTON_3, INPUT_PULLUP);
 
-	attachInterrupt(digitalPinToInterrupt(BUTTON_1), counter, HIGH);
+	attachInterrupt(digitalPinToInterrupt(BUTTON_1), bufadd1, RISING);
+	attachInterrupt(digitalPinToInterrupt(BUTTON_2), bufadd2, RISING);
+	attachInterrupt(digitalPinToInterrupt(BUTTON_3), bufadd3, RISING);
 
 	File root, file;
 
@@ -97,78 +126,25 @@ void setup(void) {
 	Serial.begin(115200);
 	delay(3000);
 
-	sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
+	//sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
 
 	Serial.println("start");
 	FAIL_DELAY(SD.begin(SD_CS, sdSPI, 100000), "SD INIT failed");
 	FAIL_DELAY(scr->begin(), "Screen INIT failed");
 
-	scr->setfb(0xff);
-	scr->print(0, 0, (char *)"Hello World");
-	scr->setrefreshMode(FULL);
-	FAIL_DELAY(scr->sendfb(), "Send FB failed");
+	scr->setUpsideDown(1);
 
 	root=SD.open("/");
 	file=root.openNextFile();
+
+	scr->setfb(0xff);
+	//scr->rect(0, 0, 239, 12, BLACK, false);
+	///* Printf is dangerous. Need to limit the input name size and make sure it is less than (width*height)/(min_pixel_size^2)*/
+	//scr->printf(2, 2, (char *)"Hello World, %s", file.name()); 
+	scr->setrefreshMode(FULL);
+
+	//FAIL_DELAY(scr->sendfb(), "Send FB failed");
+	FAIL_DELAY(scr->end(), "end failed");
+	Serial.print("end");
+
 }
-
-void loop(void) {
-	Serial.printf("%d\n", c);
-	delay(500);
-}
-
-//void setup(void) {
-//	Serial.begin(115200);
-//	delay(1000);
-//
-//	char name[WIDTH>>3];
-//	size_t size;
-//
-//	SPIClass sdSPI(FSPI);
-//	sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
-//
-//	if (!SD.begin(SD_CS, sdSPI, 100000)) {
-//		Serial.print("SD INIT failed");
-//		while (true) delay(100);
-//	}
-//
-//	File root=SD.open("/"), file;
-//	file=root.openNextFile();
-//
-//	if (!file) {
-//		Serial.println("empty file/doesn't exist?");
-//		while (1) delay(1000);
-//	}
-//	Serial.print("one");
-//
-//	memcpy(name, file.name(), WIDTH>>3);
-//	size=file.size();
-//
-//	sdSPI.end();
-//
-//	if (!scr->begin()) {
-//		Serial.println("begin failed");
-//		while (1) delay(1000);
-//	}
-//	Serial.println("Initialisation finished");
-//
-//	scr->setfb(0xff);
-//	//scr->print(0, 0, (char *)"hello\nworld!");
-//	scr->print(0, 0, name);
-//
-//	scr->setrefreshMode(FULL);
-//	if (!scr->sendfb()) {
-//		Serial.println("begin failed");
-//		while (1) delay(1000);
-//	}
-//	Serial.println("refreshed");
-//
-//	if (!scr->end()) {
-//		Serial.println("sleep failed");
-//		while (1) delay(100);
-//
-//	}
-//	Serial.println("sleeping");
-//}
-
-
