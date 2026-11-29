@@ -99,7 +99,7 @@ void loop(void){
 }
 
 #define PARTIAL_COUNT 5
-void refresh(uint8_t force) {
+void refresh(uint8_t force=0) {
 	static uint8_t partial_count=0;
 	if ((partial_count++)==PARTIAL_COUNT || !!force) {
 		scr->setrefreshMode(FULL);
