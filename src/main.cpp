@@ -46,7 +46,41 @@ using namespace std;
 UC8253 *scr = new UC8253(EP_SCK, EP_SDA, EP_RES, EP_DC, EP_CS, EP_BUSY, WIDTH, HEIGHT);
 SPIClass sdSPI(FSPI);
 
-static const uint16_t barX=0, barY=0, barW=239, barH=14;
+static const uint16_t barX=0, barY=0, barW=239, barH=10;
+static const uint8_t file_icon[32*4] = {
+	0b11111111,0b11111111,0b11111111,0b11111111,
+	0b11111111,0b11111111,0b11111111,0b11111111,
+	0b11111111,0b11111111,0b11111111,0b11111111,
+	0b11111111,0b11111111,0b11111111,0b11111111,
+	0b11111111,0b11111111,0b11111111,0b11111111,
+	0b11111110,0b00000000,0b00111111,0b11111111,
+	0b11111110,0b00000000,0b00001111,0b11111111,
+	0b11111110,0b01111110,0b01000111,0b11111111,
+	0b11111110,0b01111110,0b01100011,0b11111111,
+	0b11111110,0b01111110,0b01110001,0b11111111,
+	0b11111110,0b01111110,0b01111000,0b11111111,
+	0b11111110,0b01111110,0b01111100,0b01111111,
+	0b11111110,0b01111110,0b00000000,0b01111111,
+	0b11111110,0b01111110,0b00000000,0b01111111,
+	0b11111110,0b01111111,0b11111110,0b01111111,
+	0b11111110,0b01111111,0b11111110,0b01111111,
+	0b11111110,0b01111111,0b11111110,0b01111111,
+	0b11111110,0b01111111,0b11111110,0b01111111,
+	0b11111110,0b01111111,0b11111110,0b01111111,
+	0b11111110,0b01111111,0b11111110,0b01111111,
+	0b11111110,0b01111111,0b11111110,0b01111111,
+	0b11111110,0b01111111,0b11111110,0b01111111,
+	0b11111110,0b01111111,0b11111110,0b01111111,
+	0b11111110,0b01111111,0b11111110,0b01111111,
+	0b11111110,0b01111111,0b11111110,0b01111111,
+	0b11111110,0b00000000,0b00000000,0b01111111,
+	0b11111110,0b00000000,0b00000000,0b01111111,
+	0b11111111,0b11111111,0b11111111,0b11111111,
+	0b11111111,0b11111111,0b11111111,0b11111111,
+	0b11111111,0b11111111,0b11111111,0b11111111,
+	0b11111111,0b11111111,0b11111111,0b11111111,
+	0b11111111,0b11111111,0b11111111,0b11111111,
+};
 
 enum state_t {BOOK, MENU, BAR} state;
 
@@ -86,21 +120,21 @@ uint8_t bufpop(void) {
 #define PARTIAL_COUNT 5
 void refresh(uint8_t force=0) {
 	static uint8_t partial_count=0;
-	if ((partial_count++)==PARTIAL_COUNT || !!force) {
+	if ((partial_count)==PARTIAL_COUNT || !!force) {
 		scr->setrefreshMode(FULL);
 		partial_count=0;
 	} else {
 		scr->setrefreshMode(FASTPARTIAL);
 	}
+	partial_count++;
 	FAIL_DELAY(scr->sendfb(), "Send FB failed");
 	scr->setrefreshMode(FASTPARTIAL);
 }
 
 void drawBar(void) {
 	scr->rect(barX, barY, barX+barW, barY+barH, WHITE, true); /* Clear */
-	//scr->rect(barX, barY, barX+barW, barY+barH, BLACK, false); /* Border */
-	scr->printf(barX+2, barY+2, (char *)"Battery: ");
-	refresh();
+	scr->rect(barX, barY, barX+barW, barY+barH, BLACK, false); /* Clear */
+	scr->printf(barX+2, barY+2, (char *)"Battery:%d%c", 100, '%');
 }
 
 void bar(void) {
@@ -148,15 +182,16 @@ void setup(void) {
 	root=SD.open("/");
 	file=root.openNextFile();
 
-	scr->setfb(0x00);
-	scr->rect(0, 0, 239, 12, WHITE, true);
+	scr->setfb(0xff);
+	//FAIL_DELAY(scr->sendfb(), "Send FB failed");
 	///* Printf is dangerous. Need to limit the input name size and make sure it is less than (width*height)/(min_pixel_size^2)*/
-	//scr->printf(2, 2, (char *)"Hello World, %s", file.name()); 
-	scr->setrefreshMode(FULL);
 
-	//drawBar();
+	scr->bitmap(12, 12, 4, 32, WHITE, file_icon);
+	drawBar();
+	scr->setrefreshMode(FULL);
 	FAIL_DELAY(scr->sendfb(), "Send FB failed");
+
+	//refresh();
 	FAIL_DELAY(scr->end(), "end failed");
 	Serial.print("end");
-
 }
