@@ -108,11 +108,31 @@ void bufpush(uint8_t value) {
 	}
 }
 
+#define DEBOUNCE_THRESHOLD 100
 void bufadd1(void) {
-	bufpush(1);
+	static long oldtime=millis(), newtime;
+	newtime=millis();
+	if ((millis()-oldtime)>DEBOUNCE_THRESHOLD) {
+		bufpush(1);
+		oldtime=newtime;
+	}
 }
-void bufadd2(void) {bufpush(2);}
-void bufadd3(void) {bufpush(3);}
+void bufadd2(void) {
+	static long oldtime=millis(), newtime;
+	newtime=millis();
+	if ((millis()-oldtime)>DEBOUNCE_THRESHOLD) {
+		bufpush(2);
+		oldtime=newtime;
+	}
+}
+void bufadd3(void) {
+	static long oldtime=millis(), newtime;
+	newtime=millis();
+	if ((millis()-oldtime)>DEBOUNCE_THRESHOLD) {
+		bufpush(3);
+		oldtime=newtime;
+	}
+}
 
 uint8_t bufpop(void) {
 	uint8_t opt;
@@ -162,7 +182,7 @@ void loop(void){
 	uint8_t i;
 
 	while (true) {
-		delay(3000);
+		delay(500);
 		for (i=0;i<INPUT_BUF_LEN;i++) Serial.printf("%d ", buf[i]);
 		Serial.printf("(%d)\n", bufpop());
 	}
