@@ -46,7 +46,7 @@ using namespace std;
 UC8253 *scr = new UC8253(EP_SCK, EP_SDA, EP_RES, EP_DC, EP_CS, EP_BUSY, WIDTH, HEIGHT);
 SPIClass sdSPI(FSPI);
 
-static const uint16_t barX=0, barY=0, barW=239, barH=16;
+static const uint16_t barX=0, barY=0, barW=239, barH=14;
 
 enum state_t {BOOK, MENU, BAR} state;
 
@@ -83,30 +83,41 @@ uint8_t bufpop(void) {
 	return buf[(bufhead++)%INPUT_BUF_LEN];
 }
 
-void drawBar(void) {
-	m.next_state=0;
-	scr->setRAMStartStop(barX, barY, barX+barW, barY+barH);
-	scr->rect(barX, barY, barX+barW, barY+barH, BLACK, false);
-	scr->printf(barX+1, barY+((barH-8)>>1), (char *)"%d", 100);
-
-	while (!m.next_state) {
-		delay(100);
-	}
-}
-
-void loop(void){
-	drawBar();
-}
-
 #define PARTIAL_COUNT 5
 void refresh(uint8_t force=0) {
 	static uint8_t partial_count=0;
 	if ((partial_count++)==PARTIAL_COUNT || !!force) {
 		scr->setrefreshMode(FULL);
 		partial_count=0;
+	} else {
+		scr->setrefreshMode(FASTPARTIAL);
 	}
 	FAIL_DELAY(scr->sendfb(), "Send FB failed");
 	scr->setrefreshMode(FASTPARTIAL);
+}
+
+void drawBar(void) {
+	scr->rect(barX, barY, barX+barW, barY+barH, WHITE, true); /* Clear */
+	//scr->rect(barX, barY, barX+barW, barY+barH, BLACK, false); /* Border */
+	scr->printf(barX+2, barY+2, (char *)"Battery: ");
+	refresh();
+}
+
+void bar(void) {
+	m.next_state=0;
+
+	Serial.println("rock");
+
+	while (!m.next_state) {
+		drawBar();
+		while (true) {
+			delay(100);
+		}
+	}
+}
+
+void loop(void){
+	//bar();
 }
 
 void setup(void) {
@@ -126,7 +137,7 @@ void setup(void) {
 	Serial.begin(115200);
 	delay(3000);
 
-	//sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
+	sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
 
 	Serial.println("start");
 	FAIL_DELAY(SD.begin(SD_CS, sdSPI, 100000), "SD INIT failed");
@@ -137,13 +148,14 @@ void setup(void) {
 	root=SD.open("/");
 	file=root.openNextFile();
 
-	scr->setfb(0xff);
-	//scr->rect(0, 0, 239, 12, BLACK, false);
+	scr->setfb(0x00);
+	scr->rect(0, 0, 239, 12, WHITE, true);
 	///* Printf is dangerous. Need to limit the input name size and make sure it is less than (width*height)/(min_pixel_size^2)*/
 	//scr->printf(2, 2, (char *)"Hello World, %s", file.name()); 
 	scr->setrefreshMode(FULL);
 
-	//FAIL_DELAY(scr->sendfb(), "Send FB failed");
+	//drawBar();
+	FAIL_DELAY(scr->sendfb(), "Send FB failed");
 	FAIL_DELAY(scr->end(), "end failed");
 	Serial.print("end");
 
