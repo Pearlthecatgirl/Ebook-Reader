@@ -53,7 +53,7 @@ static const uint8_t file_icon[32*4] = {
 	0b11111111,0b11111111,0b11111111,0b11111111,
 	0b11111111,0b11111111,0b11111111,0b11111111,
 	0b11111111,0b11111111,0b11111111,0b11111111,
-	0b11111110,0b00000000,0b00111111,0b11111111,
+	0b11111110,0b00000000,0b00011111,0b11111111,
 	0b11111110,0b00000000,0b00001111,0b11111111,
 	0b11111110,0b01111110,0b01000111,0b11111111,
 	0b11111110,0b01111110,0b01100011,0b11111111,
@@ -95,8 +95,9 @@ void sleepMode(void) {
 	FAIL_DELAY(scr->end(), "screen sleep failed");
 }
 
+
 #define INPUT_BUF_LEN 8
-static uint8_t buf[INPUT_BUF_LEN];
+static uint8_t buf[INPUT_BUF_LEN]={255,255,255,255,255,255,255,255};
 static size_t bufhead, buftail;
 void bufpush(uint8_t value) {
 	/* Cannibalize the last input */
@@ -107,14 +108,21 @@ void bufpush(uint8_t value) {
 	}
 }
 
-void bufadd1(void) {bufpush(1);}
+void bufadd1(void) {
+	bufpush(1);
+}
 void bufadd2(void) {bufpush(2);}
 void bufadd3(void) {bufpush(3);}
 
 uint8_t bufpop(void) {
+	uint8_t opt;
 	/* empty q*/
-	if ((bufhead+1)%INPUT_BUF_LEN == buftail) return -1;
-	return buf[(bufhead++)%INPUT_BUF_LEN];
+	if ((bufhead+1)%INPUT_BUF_LEN > buftail) {
+		return -1;
+	}
+	opt=buf[(bufhead)%INPUT_BUF_LEN];
+	buf[(bufhead++)%INPUT_BUF_LEN]=-1;
+	return opt;
 }
 
 #define PARTIAL_COUNT 5
@@ -151,6 +159,13 @@ void bar(void) {
 }
 
 void loop(void){
+	uint8_t i;
+
+	while (true) {
+		delay(3000);
+		for (i=0;i<INPUT_BUF_LEN;i++) Serial.printf("%d ", buf[i]);
+		Serial.printf("(%d)\n", bufpop());
+	}
 	//bar();
 }
 
@@ -186,12 +201,11 @@ void setup(void) {
 	//FAIL_DELAY(scr->sendfb(), "Send FB failed");
 	///* Printf is dangerous. Need to limit the input name size and make sure it is less than (width*height)/(min_pixel_size^2)*/
 
-	scr->bitmap(12, 12, 4, 32, WHITE, file_icon);
-	drawBar();
+	//scr->bitmap(12, 12, 4, 32, WHITE, file_icon);
+	//drawBar();
 	scr->setrefreshMode(FULL);
-	FAIL_DELAY(scr->sendfb(), "Send FB failed");
 
 	//refresh();
-	FAIL_DELAY(scr->end(), "end failed");
+	//FAIL_DELAY(scr->end(), "end failed");
 	Serial.print("end");
 }
