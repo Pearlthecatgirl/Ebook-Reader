@@ -30,10 +30,11 @@ using namespace std;
 /* Remap this here, don't remap the above*/
 #define LEFT_BTN 	BUTTON_1
 #define RIGHT_BTN	BUTTON_2
-#define CONFIRM BUTTON_3
+#define CONFIRM_BTN BUTTON_3
 
 #define WIDTH 		240
 #define HEIGHT 		416
+#define PARTIAL_COUNT 5
 
 #define FAIL_DELAY(TEST_STATEMENT, FAILMSG) \
 	do {\
@@ -43,63 +44,26 @@ using namespace std;
 		}\
 	} while (0)
 
+typedef enum {BOOK, MENU, BAR} state_t;
+
 UC8253 *scr = new UC8253(EP_SCK, EP_SDA, EP_RES, EP_DC, EP_CS, EP_BUSY, WIDTH, HEIGHT);
 SPIClass sdSPI(FSPI);
 
-static const uint16_t barX=0, barY=0, barW=239, barH=10;
-static const uint8_t file_icon[32*4] = {
-	0b11111111,0b11111111,0b11111111,0b11111111,
-	0b11111111,0b11111111,0b11111111,0b11111111,
-	0b11111111,0b11111111,0b11111111,0b11111111,
-	0b11111111,0b11111111,0b11111111,0b11111111,
-	0b11111111,0b11111111,0b11111111,0b11111111,
-	0b11111110,0b00000000,0b00011111,0b11111111,
-	0b11111110,0b00000000,0b00001111,0b11111111,
-	0b11111110,0b01111110,0b01000111,0b11111111,
-	0b11111110,0b01111110,0b01100011,0b11111111,
-	0b11111110,0b01111110,0b01110001,0b11111111,
-	0b11111110,0b01111110,0b01111000,0b11111111,
-	0b11111110,0b01111110,0b01111100,0b01111111,
-	0b11111110,0b01111110,0b00000000,0b01111111,
-	0b11111110,0b01111110,0b00000000,0b01111111,
-	0b11111110,0b01111111,0b11111110,0b01111111,
-	0b11111110,0b01111111,0b11111110,0b01111111,
-	0b11111110,0b01111111,0b11111110,0b01111111,
-	0b11111110,0b01111111,0b11111110,0b01111111,
-	0b11111110,0b01111111,0b11111110,0b01111111,
-	0b11111110,0b01111111,0b11111110,0b01111111,
-	0b11111110,0b01111111,0b11111110,0b01111111,
-	0b11111110,0b01111111,0b11111110,0b01111111,
-	0b11111110,0b01111111,0b11111110,0b01111111,
-	0b11111110,0b01111111,0b11111110,0b01111111,
-	0b11111110,0b01111111,0b11111110,0b01111111,
-	0b11111110,0b00000000,0b00000000,0b01111111,
-	0b11111110,0b00000000,0b00000000,0b01111111,
-	0b11111111,0b11111111,0b11111111,0b11111111,
-	0b11111111,0b11111111,0b11111111,0b11111111,
-	0b11111111,0b11111111,0b11111111,0b11111111,
-	0b11111111,0b11111111,0b11111111,0b11111111,
-	0b11111111,0b11111111,0b11111111,0b11111111,
-};
-
-typedef enum {BOOK, MENU, BAR} state_t;
-
-struct meta {
-	uint64_t offset;
-	File working_dir, open_file; /*Working directory */
-	uint8_t partial_refresh_count, next_state, working_dir_count;
+struct meta_t {
+	File working_dir;
+	uint8_t working_dir_count;
 	state_t state;
 } m;
 
-void draw_menu_dir(const char *dir);
+void bufpush(uint8_t value);
+void bufadd1(void);
+void bufadd2(void);
+void bufadd3(void);
+uint8_t bufpop(void);
+uint8_t cd(const char *dir);
+void refresh(const uint8_t force);
+void sleepMode(void);
 void draw_menu_dir(const char *dir, const uint8_t highlight);
-void draw_menu_dir(const char *dir);
-
-void sleepMode(void) {
-	sdSPI.end();
-	FAIL_DELAY(scr->end(), "screen sleep failed");
-}
-
 
 #define INPUT_BUF_LEN 8
 static uint8_t buf[INPUT_BUF_LEN]={255,255,255,255,255,255,255,255};
@@ -150,8 +114,12 @@ uint8_t bufpop(void) {
 	return opt;
 }
 
-#define PARTIAL_COUNT 5
-void refresh(uint8_t force=0) {
+void sleepMode(void) {
+	sdSPI.end();
+	FAIL_DELAY(scr->end(), "screen sleep failed");
+}
+
+void refresh(const uint8_t force=0) {
 	static uint8_t partial_count=0;
 	if ((partial_count)==PARTIAL_COUNT || !!force) {
 		scr->setrefreshMode(FULL);
@@ -162,88 +130,6 @@ void refresh(uint8_t force=0) {
 	partial_count++;
 	FAIL_DELAY(scr->sendfb(), "Send FB failed");
 	scr->setrefreshMode(FASTPARTIAL);
-}
-
-void drawBar(void) {
-	scr->rect(barX, barY, barX+barW, barY+barH, WHITE, true); /* Clear */
-	scr->rect(barX, barY, barX+barW, barY+barH, BLACK, false); /* Clear */
-	scr->printf(barX+2, barY+2, BLACK, (char *)"Battery:%d%c", 100, '%');
-}
-
-void bar(void) {
-	m.next_state=0;
-
-	while (!m.next_state) {
-		drawBar();
-		while (true) {
-			delay(100);
-		}
-	}
-}
-
-void loop(void){
-	uint8_t i, nextinput;
-
-	/* Menu */
-	static uint8_t selected_file=0;
-	state_t tmp;
-
-	delay(1500);
-	//while (true) {
-	//	delay(500);
-	//	for (i=0;i<INPUT_BUF_LEN;i++) Serial.printf("%d ", buf[i]);
-	//	Serial.printf("\n\n");
-	//}
-
-	switch (m.state) {
-		case MENU:
-			nextinput=bufpop();
-			switch (tmp) {
-				case LEFT_BTN:
-					selected_file--;
-					if (selected_file==-1) {
-						selected_file=m.working_dir_count;
-					}
-					break;
-				case RIGHT_BTN:
-					selected_file++;
-					if (selected_file==m.working_dir_count) {
-						selected_file=0;
-					}
-					break;
-				case CONFIRM:
-					break;
-				default:
-					break;
-			}
-			draw_menu_dir(m.working_dir.name(), m.working_dir_count);
-			break;
-		default:
-			break;
-	}
-	FAIL_DELAY(scr->sendfb(), "Send fb failed");
-}
-
-void draw_menu_dir(const char *dir) {
-	static char filename[(WIDTH>>3)-3];
-	char c;
-	int i=0;
-	File d=SD.open(dir);
-	File f=d.openNextFile();
-
-	scr->printf(0, i*8, BLACK, (char *)"../");
-	i++;
-
-	while (true) {
-		if (!f) break;
-		memset(filename, ' ', (WIDTH>>3)-3);
-		memcpy(filename, f.name(), min(strlen(f.name()), (unsigned int)(WIDTH>>3)-3));
-		scr->printf(0, i*8, BLACK, (char *)"%s", filename);
-		f=d.openNextFile();
-		i++;
-	}
-	d.close();
-	FAIL_DELAY(scr->sendfb(), "send fb failed");
 }
 
 void draw_menu_dir(const char *dir, const uint8_t highlight) {
@@ -281,16 +167,20 @@ void draw_menu_dir(const char *dir, const uint8_t highlight) {
 	FAIL_DELAY(scr->sendfb(), "send fb failed");
 }
 
-void cd(char *filepath) {
-	uint8_t ret=0;
-	File tmp=SD.open(filepath);
-	if (tmp.available() && tmp.isDirectory()) {
-		while (tmp.openNextFile()) ret++;
+uint8_t cd(const char *dir) {
+	/* check dir here*/
+	uint8_t folder_count;
+	File tmp=SD.open(dir);
+	if (tmp.isDirectory()) {
+		while (tmp.openNextFile()) folder_count++;
 		tmp.close();
-		m.working_dir_count=ret;
-		m.working_dir=SD.open(filepath);
+		m.working_dir_count=folder_count;
+		m.working_dir=SD.open(dir);
+		Serial.printf("abc");
+		return 1;
 	} else {
-		return;
+		Serial.printf("def");
+		return 0;
 	}
 }
 
@@ -310,26 +200,65 @@ void setup(void) {
 	delay(3000);
 
 	sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
-
 	FAIL_DELAY(SD.begin(SD_CS, sdSPI, 100000), "SD INIT failed");
+
 	FAIL_DELAY(scr->begin(), "Screen INIT failed");
+	File tmp=SD.open("/");
+	while (true) Serial.printf("%d, %d", tmp.available(), tmp.isDirectory());
+
+	//FAIL_DELAY(cd("/"), "Root not found or is not a dir");
+	m.state=MENU;
+
+	int highlight;
+
+	//int i=0;
+	//File d=SD.open(m.working_dir.name()), f;
+	//f=d.openNextFile();
+
+	//scr->printf(0, i*8, WHITE, (char *)"../");
+
+	while (1)Serial.println("123");
+	//draw_menu_dir(m.working_dir.name(), 0);
 
 	scr->setUpsideDown(1);
 	scr->setrefreshMode(FULL);
-
-	/* Opening a file subroutine*/
-	char *filepath="/";
-
-	cd((char *)"/");
-
-	//draw_menu_dir((char *)"/", 0);
-	//while (1);;
-
-	//scr->printf(0, 0, BLACK, (char *)"1234567890!@#$%^&*()-_=+[]{}|\\//?><,.;:'\"qwertyuiopasdfghjklzxcvbnm QWERTYUIOPASDFGHJKLZXCVBNM");
-	//scr->printf(0, 0, BLACK, lit1);
-	FAIL_DELAY(scr->sendfb(), "Send FB failed");
-
-	Serial.print("initialized");
 }
 
+void loop(void) {
+	uint8_t nextInput;
 
+	/* MENU */
+	static uint8_t selected=0;
+
+	nextInput=bufpop();
+	switch (m.state) {
+		case MENU:
+			switch (nextInput) {
+				case LEFT_BTN:
+					selected--;
+					if (selected==-1) {
+						selected=m.working_dir_count;
+					}
+					break;
+				case RIGHT_BTN:
+					selected++;
+					if (selected==m.working_dir_count) {
+						selected=0;
+					}
+					break;
+				case CONFIRM_BTN:
+					break;
+				default:
+					break;
+			}
+			draw_menu_dir(m.working_dir.name(), selected);
+			scr->sendfb();
+			break;
+		case BOOK:
+			break;
+		case BAR:
+			break;
+		default:
+			break;
+	}
+}
