@@ -82,13 +82,18 @@ static const uint8_t file_icon[32*4] = {
 	0b11111111,0b11111111,0b11111111,0b11111111,
 };
 
-enum state_t {BOOK, MENU, BAR} state;
+typedef enum {BOOK, MENU, BAR} state_t;
 
 struct meta {
 	uint64_t offset;
 	File working_dir, open_file; /*Working directory */
-	uint8_t partial_refresh_count, next_state;
+	uint8_t partial_refresh_count, next_state, working_dir_count;
+	state_t state;
 } m;
+
+void draw_menu_dir(const char *dir);
+void draw_menu_dir(const char *dir, const uint8_t highlight);
+void draw_menu_dir(const char *dir);
 
 void sleepMode(void) {
 	sdSPI.end();
@@ -168,8 +173,6 @@ void drawBar(void) {
 void bar(void) {
 	m.next_state=0;
 
-	Serial.println("rock");
-
 	while (!m.next_state) {
 		drawBar();
 		while (true) {
@@ -179,13 +182,46 @@ void bar(void) {
 }
 
 void loop(void){
-	uint8_t i;
+	uint8_t i, nextinput;
 
-	while (true) {
-		delay(500);
-		for (i=0;i<INPUT_BUF_LEN;i++) Serial.printf("%d ", buf[i]);
-		Serial.printf("(%d)\n", bufpop());
+	/* Menu */
+	static uint8_t selected_file=0;
+	state_t tmp;
+
+	delay(1500);
+	//while (true) {
+	//	delay(500);
+	//	for (i=0;i<INPUT_BUF_LEN;i++) Serial.printf("%d ", buf[i]);
+	//	Serial.printf("\n\n");
+	//}
+
+	switch (m.state) {
+		case MENU:
+			nextinput=bufpop();
+			switch (tmp) {
+				case LEFT_BTN:
+					selected_file--;
+					if (selected_file==-1) {
+						selected_file=m.working_dir_count;
+					}
+					break;
+				case RIGHT_BTN:
+					selected_file++;
+					if (selected_file==m.working_dir_count) {
+						selected_file=0;
+					}
+					break;
+				case CONFIRM:
+					break;
+				default:
+					break;
+			}
+			draw_menu_dir(m.working_dir.name(), m.working_dir_count);
+			break;
+		default:
+			break;
 	}
+	FAIL_DELAY(scr->sendfb(), "Send fb failed");
 }
 
 void draw_menu_dir(const char *dir) {
@@ -210,14 +246,17 @@ void draw_menu_dir(const char *dir) {
 	FAIL_DELAY(scr->sendfb(), "send fb failed");
 }
 
-
-
 void draw_menu_dir(const char *dir, const uint8_t highlight) {
 	static char filename[(WIDTH>>3)-3];
 	char c;
 	int i=0;
-	File d=SD.open(dir);
-	File f=d.openNextFile();
+	File d=SD.open(dir), f;
+
+	if (!d.available() || !d.isDirectory()) {
+		/* TODO: warn menu system*/
+		return;
+	}
+	f=d.openNextFile();
 
 	if (i==highlight) {
 		scr->printf(0, i*8, WHITE, (char *)"../");
@@ -240,6 +279,19 @@ void draw_menu_dir(const char *dir, const uint8_t highlight) {
 	}
 	d.close();
 	FAIL_DELAY(scr->sendfb(), "send fb failed");
+}
+
+void cd(char *filepath) {
+	uint8_t ret=0;
+	File tmp=SD.open(filepath);
+	if (tmp.available() && tmp.isDirectory()) {
+		while (tmp.openNextFile()) ret++;
+		tmp.close();
+		m.working_dir_count=ret;
+		m.working_dir=SD.open(filepath);
+	} else {
+		return;
+	}
 }
 
 void setup(void) {
@@ -267,15 +319,11 @@ void setup(void) {
 
 	/* Opening a file subroutine*/
 	char *filepath="/";
-	File tmp=SD.open(filepath);
-	if (tmp.available() && tmp.isDirectory()) {
-		tmp.close();
-		m.working_dir=SD.open(filepath);
-	}
 
-	scr->setfb(0xff);
-	draw_menu_dir((char *)"/", 0);
-	while (1);;
+	cd((char *)"/");
+
+	//draw_menu_dir((char *)"/", 0);
+	//while (1);;
 
 	//scr->printf(0, 0, BLACK, (char *)"1234567890!@#$%^&*()-_=+[]{}|\\//?><,.;:'\"qwertyuiopasdfghjklzxcvbnm QWERTYUIOPASDFGHJKLZXCVBNM");
 	//scr->printf(0, 0, BLACK, lit1);
