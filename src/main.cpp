@@ -1,7 +1,7 @@
 #include <Arduino.h>
 #include <SD.h>
 #include <SPI.h>
-#include <string.h>
+#include <string>
 
 using namespace std;
 
@@ -86,7 +86,7 @@ enum state_t {BOOK, MENU, BAR} state;
 
 struct meta {
 	uint64_t offset;
-	string wd; /*Working directory */
+	File working_dir, open_file; /*Working directory */
 	uint8_t partial_refresh_count, next_state;
 } m;
 
@@ -108,7 +108,7 @@ void bufpush(uint8_t value) {
 	}
 }
 
-#define DEBOUNCE_THRESHOLD 100
+#define DEBOUNCE_THRESHOLD 125
 void bufadd1(void) {
 	static long oldtime=millis(), newtime;
 	newtime=millis();
@@ -162,7 +162,7 @@ void refresh(uint8_t force=0) {
 void drawBar(void) {
 	scr->rect(barX, barY, barX+barW, barY+barH, WHITE, true); /* Clear */
 	scr->rect(barX, barY, barX+barW, barY+barH, BLACK, false); /* Clear */
-	scr->printf(barX+2, barY+2, (char *)"Battery:%d%c", 100, '%');
+	scr->printf(barX+2, barY+2, BLACK, (char *)"Battery:%d%c", 100, '%');
 }
 
 void bar(void) {
@@ -186,7 +186,50 @@ void loop(void){
 		for (i=0;i<INPUT_BUF_LEN;i++) Serial.printf("%d ", buf[i]);
 		Serial.printf("(%d)\n", bufpop());
 	}
-	//bar();
+}
+
+void draw_menu_dir(const char *dir) {
+	static char filename[(WIDTH>>3)-3];
+	char c;
+	int i=0;
+	File d=SD.open(dir);
+	File f=d.openNextFile();
+
+	while (true) {
+		if (!f) break;
+		memset(filename, ' ', (WIDTH>>3)-3);
+		memcpy(filename, f.name(), min(strlen(f.name()), (unsigned int)(WIDTH>>3)-3));
+		scr->printf(0, i*8, WHITE, (char *)"%s", filename);
+		f=d.openNextFile();
+		i++;
+	}
+	d.close();
+	scr->sendfb();
+}
+
+void draw_menu_dir(const char *dir, const uint8_t highlight) {
+	static char filename[(WIDTH>>3)-3];
+	char c;
+	int i=0;
+	File d=SD.open(dir);
+	File f=d.openNextFile();
+
+	while (true) {
+		if (!f) break;
+		memset(filename, ' ', (WIDTH>>3)-3);
+		memcpy(filename, f.name(), min(strlen(f.name()), (unsigned int)(WIDTH>>3)-3));
+		if (i==highlight) {
+			scr->printf(0, i*8, WHITE, (char *)"%s", filename);
+			Serial.printf("%d %d ", i, highlight);
+			Serial.printf("%s\n", filename);
+		} else {
+			scr->printf(0, i*8, BLACK, (char *)"%s", filename);
+		}
+		f=d.openNextFile();
+		i++;
+	}
+	d.close();
+	scr->sendfb();
 }
 
 void setup(void) {
@@ -198,8 +241,6 @@ void setup(void) {
 	attachInterrupt(digitalPinToInterrupt(BUTTON_2), bufadd2, RISING);
 	attachInterrupt(digitalPinToInterrupt(BUTTON_3), bufadd3, RISING);
 
-	File root, file;
-
 	pinMode(SD_CS, OUTPUT);
 	digitalWrite(SD_CS, HIGH);
 
@@ -208,24 +249,23 @@ void setup(void) {
 
 	sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
 
-	Serial.println("start");
 	FAIL_DELAY(SD.begin(SD_CS, sdSPI, 100000), "SD INIT failed");
 	FAIL_DELAY(scr->begin(), "Screen INIT failed");
 
 	scr->setUpsideDown(1);
-
-	root=SD.open("/");
-	file=root.openNextFile();
-
-	scr->setfb(0xff);
-	//FAIL_DELAY(scr->sendfb(), "Send FB failed");
-	///* Printf is dangerous. Need to limit the input name size and make sure it is less than (width*height)/(min_pixel_size^2)*/
-
-	//scr->bitmap(12, 12, 4, 32, WHITE, file_icon);
-	//drawBar();
 	scr->setrefreshMode(FULL);
 
-	//refresh();
-	//FAIL_DELAY(scr->end(), "end failed");
-	Serial.print("end");
+	m.working_dir=SD.open("/");
+
+
+	draw_menu_dir((char *)"/", 1);
+	scr->setfb(0xff);
+
+	//scr->printf(0, 0, BLACK, (char *)"1234567890!@#$%^&*()-_=+[]{}|\\//?><,.;:'\"qwertyuiopasdfghjklzxcvbnm QWERTYUIOPASDFGHJKLZXCVBNM");
+	//scr->printf(0, 0, BLACK, lit1);
+	FAIL_DELAY(scr->sendfb(), "Send FB failed");
+
+	Serial.print("initialized");
 }
+
+
