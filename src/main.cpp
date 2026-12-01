@@ -195,17 +195,22 @@ void draw_menu_dir(const char *dir) {
 	File d=SD.open(dir);
 	File f=d.openNextFile();
 
+	scr->printf(0, i*8, BLACK, (char *)"../");
+	i++;
+
 	while (true) {
 		if (!f) break;
 		memset(filename, ' ', (WIDTH>>3)-3);
 		memcpy(filename, f.name(), min(strlen(f.name()), (unsigned int)(WIDTH>>3)-3));
-		scr->printf(0, i*8, WHITE, (char *)"%s", filename);
+		scr->printf(0, i*8, BLACK, (char *)"%s", filename);
 		f=d.openNextFile();
 		i++;
 	}
 	d.close();
-	scr->sendfb();
+	FAIL_DELAY(scr->sendfb(), "send fb failed");
 }
+
+
 
 void draw_menu_dir(const char *dir, const uint8_t highlight) {
 	static char filename[(WIDTH>>3)-3];
@@ -214,14 +219,19 @@ void draw_menu_dir(const char *dir, const uint8_t highlight) {
 	File d=SD.open(dir);
 	File f=d.openNextFile();
 
+	if (i==highlight) {
+		scr->printf(0, i*8, WHITE, (char *)"../");
+	} else {
+		scr->printf(0, i*8, BLACK, (char *)"../");
+	}
+	i++;
+
 	while (true) {
 		if (!f) break;
 		memset(filename, ' ', (WIDTH>>3)-3);
 		memcpy(filename, f.name(), min(strlen(f.name()), (unsigned int)(WIDTH>>3)-3));
 		if (i==highlight) {
 			scr->printf(0, i*8, WHITE, (char *)"%s", filename);
-			Serial.printf("%d %d ", i, highlight);
-			Serial.printf("%s\n", filename);
 		} else {
 			scr->printf(0, i*8, BLACK, (char *)"%s", filename);
 		}
@@ -229,7 +239,7 @@ void draw_menu_dir(const char *dir, const uint8_t highlight) {
 		i++;
 	}
 	d.close();
-	scr->sendfb();
+	FAIL_DELAY(scr->sendfb(), "send fb failed");
 }
 
 void setup(void) {
@@ -255,11 +265,17 @@ void setup(void) {
 	scr->setUpsideDown(1);
 	scr->setrefreshMode(FULL);
 
-	m.working_dir=SD.open("/");
+	/* Opening a file subroutine*/
+	char *filepath="/";
+	File tmp=SD.open(filepath);
+	if (tmp.available() && tmp.isDirectory()) {
+		tmp.close();
+		m.working_dir=SD.open(filepath);
+	}
 
-
-	draw_menu_dir((char *)"/", 1);
 	scr->setfb(0xff);
+	draw_menu_dir((char *)"/", 0);
+	while (1);;
 
 	//scr->printf(0, 0, BLACK, (char *)"1234567890!@#$%^&*()-_=+[]{}|\\//?><,.;:'\"qwertyuiopasdfghjklzxcvbnm QWERTYUIOPASDFGHJKLZXCVBNM");
 	//scr->printf(0, 0, BLACK, lit1);
