@@ -50,6 +50,7 @@ UC8253 *scr = new UC8253(EP_SCK, EP_SDA, EP_RES, EP_DC, EP_CS, EP_BUSY, WIDTH, H
 SPIClass sdSPI(FSPI);
 
 struct meta_t {
+	char working_path[64];
 	File working_dir;
 	uint8_t working_dir_count;
 	state_t state;
@@ -138,7 +139,7 @@ void draw_menu_dir(const char *dir, const uint8_t highlight) {
 	int i=0;
 	File d=SD.open(dir), f;
 
-	if (!d.available() || !d.isDirectory()) {
+	if (!d.isDirectory()) {
 		/* TODO: warn menu system*/
 		return;
 	}
@@ -176,10 +177,8 @@ uint8_t cd(const char *dir) {
 		tmp.close();
 		m.working_dir_count=folder_count;
 		m.working_dir=SD.open(dir);
-		Serial.printf("abc");
 		return 1;
 	} else {
-		Serial.printf("def");
 		return 0;
 	}
 }
@@ -203,22 +202,14 @@ void setup(void) {
 	FAIL_DELAY(SD.begin(SD_CS, sdSPI, 100000), "SD INIT failed");
 
 	FAIL_DELAY(scr->begin(), "Screen INIT failed");
-	File tmp=SD.open("/");
-	while (true) Serial.printf("%d, %d", tmp.available(), tmp.isDirectory());
-
-	//FAIL_DELAY(cd("/"), "Root not found or is not a dir");
+	
 	m.state=MENU;
+	FAIL_DELAY(cd("/"), "Root not found or is not a dir");
 
-	int highlight;
-
-	//int i=0;
-	//File d=SD.open(m.working_dir.name()), f;
-	//f=d.openNextFile();
-
-	//scr->printf(0, i*8, WHITE, (char *)"../");
-
-	while (1)Serial.println("123");
-	//draw_menu_dir(m.working_dir.name(), 0);
+	File d=SD.open(m.working_dir.name()), f;
+	f=d.openNextFile();
+	draw_menu_dir(m.working_dir.name(), 0);
+	while (1);;
 
 	scr->setUpsideDown(1);
 	scr->setrefreshMode(FULL);
