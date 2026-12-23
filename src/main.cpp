@@ -82,7 +82,7 @@ void bufpush(uint8_t value) {
 }
 
 #define DEBOUNCE_THRESHOLD 100
-void bufadd1(void) {
+void iq_add_left(void) {
 	static long oldtime=millis(), newtime;
 	newtime=millis();
 	if ((millis()-oldtime)>DEBOUNCE_THRESHOLD) {
@@ -90,7 +90,7 @@ void bufadd1(void) {
 		oldtime=newtime;
 	}
 }
-void bufadd2(void) {
+void iq_add_right(void) {
 	static long oldtime=millis(), newtime;
 	newtime=millis();
 	if ((millis()-oldtime)>DEBOUNCE_THRESHOLD) {
@@ -98,7 +98,7 @@ void bufadd2(void) {
 		oldtime=newtime;
 	}
 }
-void bufadd3(void) {
+void iq_add_conf(void) {
 	static long oldtime=millis(), newtime;
 	newtime=millis();
 	if ((millis()-oldtime)>DEBOUNCE_THRESHOLD) {
@@ -118,9 +118,6 @@ uint8_t bufpop(void) {
 	return opt;
 }
 
-
-
-
 void setup(void);
 //uint8_t menu(void);
 void loop(void);
@@ -133,11 +130,6 @@ void setup(void) {
 	attachInterrupt(digitalPinToInterrupt(LEFT_BTN), iq_add_left, RISING);
 	attachInterrupt(digitalPinToInterrupt(RIGHT_BTN), iq_add_right, RISING);
 	attachInterrupt(digitalPinToInterrupt(CONFIRM_BTN), iq_add_conf, RISING);
-
-
-
-	input_q_head=0;
-	input_q_tail=0;
 
 	pinMode(LEFT_BTN, INPUT_PULLUP);
 	pinMode(RIGHT_BTN, INPUT_PULLUP);
