@@ -280,6 +280,7 @@ void run(void) {
 								m.working_path_len=menu_next_name_len;
 								changed=true;
 								menu_folder_changed=true;
+								menu_selected=0;
 							} else {
 								m.nth_file_from_top=menu_i+1;
 								menu_tmp_top.rewindDirectory();
@@ -288,24 +289,25 @@ void run(void) {
 								}
 								m.state=BOOK;
 							}
+							menu_i=0;
 							menu_tmp_next.close();
 							menu_tmp_top.close();
 							break;
 						}
 					} else {
 						while((menu_c=m.working_path[m.working_path_len]!='/') && m.working_path_len>0) m.working_path[m.working_path_len--]='\0';
+						m.working_path_len++;
+						FAIL_DELAY(scr->clear(0x00), "SD INIT failed");
+						menu_i=0;
 
 						changed=true;
 						menu_folder_changed=true;
+						menu_selected=0;
 						menu_tmp_next.close();
 						menu_tmp_top.close();
 						/* Go up 1 directory*/
 
 					}
-
-					//if (menu_tmp_next) Serial.printf("%s\n", menu_tmp_next.name());
-					//else Serial.printf("../\n");
-					//Serial.printf("end\n\n\n");
 				}
 			}
 			break;
