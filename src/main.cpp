@@ -43,6 +43,7 @@ using namespace std;
 #define PARTIAL_COUNT 5
 
 #define MAX_WORKING_PATH_LEN 256
+#define INPUT_QUEUE_SIZE 8
 
 #define FAIL_DELAY(TEST_STATEMENT, FAILMSG) \
 	do {\
@@ -68,22 +69,40 @@ struct meta_t {
 UC8253 *scr=new UC8253(EP_SDA, EP_SCK, EP_CS, EP_DC, EP_RES, EP_BUSY, WIDTH, HEIGHT, EP_BAUD, new SPIClass(HSPI));
 SPIClass sdSPI(FSPI);
 
-bool cd(const char *dir);
+volatile uint8_t input_queue[INPUT_QUEUE_SIZE];
+volatile size_t input_q_head, input_q_tail;
 
-/* Start with / open.
- *
- *
- *  */
+void setup(void);
+//uint8_t menu(void);
+void loop(void);
 
-bool cd(const char *dir) {
-	size_t folder_count, i;
-	char c;
+void iq_add_left(void);
+void iq_add_right(void);
+void iq_add_conf(void);
+void iq_add_val(uint8_t button);
+
+
+void iq_add_val(uint8_t button) {
+
 }
+
+void iq_add_left(void) {
+
+}
+void iq_add_right(void);
+void iq_add_conf(void);
 
 void setup(void) {
 	/* test for rotations */
 	Serial.begin(115200);
 	delay(1000);
+	
+	attachInterrupt(digitalPinToInterrupt(LEFT_BTN), iq_add_left, RISING);
+	attachInterrupt(digitalPinToInterrupt(RIGHT_BTN), iq_add_right, RISING);
+	attachInterrupt(digitalPinToInterrupt(CONFIRM_BTN), iq_add_conf, RISING);
+
+	input_q_head=0;
+	input_q_tail=0;
 
 	pinMode(LEFT_BTN, INPUT_PULLUP);
 	pinMode(RIGHT_BTN, INPUT_PULLUP);
@@ -98,29 +117,21 @@ void setup(void) {
 	scr->set_upside_down(true); 
 	scr->set_rotated(true);
 
-	/* Routine to change directories */
-
-
-	//m.working_path[0]='/';
-
-
-	//FAIL_DELAY(scr->end(), "end");
-
 }
 
-void menu(void) {
+uint8_t menu(void) {
 	static int selected=0, time=0;
 	static bool changed=false;
 
-	if (changed) {
-		FAIL_DELAY(scr->clear(), "Clear\n");
-		time=0;
-	}
-	/**/
 	char *filepath="/";
 	const size_t paddingsize=2;
 	int i=0, page_max=0;
 	File next;
+
+	if (changed && time > 15) {
+		FAIL_DELAY(scr->clear(), "Clear\n");
+		time=0;
+	}
 
 	strncpy(m.working_path, filepath, strlen(filepath));
 	m.working_path_len=1;
@@ -148,6 +159,7 @@ void menu(void) {
 
 	if (changed) {
 		FAIL_DELAY(scr->partial_refresh(), "ref");
+		time++;
 	}
 	changed=false;
 
@@ -166,7 +178,7 @@ void menu(void) {
 }
 
 void loop(void) {
-	menu();
+
 }
 
 
