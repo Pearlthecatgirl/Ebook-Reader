@@ -170,7 +170,9 @@ size_t get_folder_count(void) {
 	top.close();
 	return page_max;
 }
+size_t book_meta_get(char *name) {
 
+}
 
 void menu_display(const uint8_t page_selected) {
 	const uint8_t paddingsize=2;
@@ -182,10 +184,12 @@ void menu_display(const uint8_t page_selected) {
 	working_dir=SD.open(m.working_path); /* defaults to / if failing */
 
 	scr->printf(0, 0, BLACK, FONT_SEL_F(pearlbasic, 16), 16, (const char *)"%s/", working_dir.name());
+	if (next) next.close();
 	next=working_dir.openNextFile();
 	while (next) {
 		if (page_selected==i) scr->printf(0, (i+paddingsize)*8, WHITE, FONT_SEL_F(pearlbasic, 8), 8, (const char *)"%s\n", next.name());
 		else scr->printf(0, (i+paddingsize)*8, BLACK, FONT_SEL_F(pearlbasic, 8), 8, (const char *)"%s\n", next.name());
+		if (next) next.close();
 		next=working_dir.openNextFile();
 		i++;
 	}
@@ -237,6 +241,19 @@ void run(void) {
 	nextkey=bufpop();
 	switch(m.state) {
 		case BOOK:
+			Serial.printf("%s, %d\n", m.opened_file.name(), nextkey);
+			if (LEFT_BTN==nextkey) {
+				changed=true;
+				Serial.printf("left\n");
+				while (true);;
+			} else if (RIGHT_BTN==nextkey) {
+				changed=true;
+				Serial.printf("right\n");
+				while (true);;
+			} else if (CONFIRM_BTN==nextkey) {
+				while (true);;
+				m.state=BAR;
+			}
 			break;
 		case BAR:
 			break;
@@ -265,6 +282,7 @@ void run(void) {
 					if (menu_tmp_next) menu_tmp_next.close();
 					menu_tmp_top=SD.open(m.working_path);
 					for (menu_i=-1;menu_i<menu_selected;menu_i++) {
+						if (menu_tmp_next) menu_tmp_next.close();
 						menu_tmp_next=menu_tmp_top.openNextFile();
 					}
 
@@ -285,16 +303,18 @@ void run(void) {
 								m.nth_file_from_top=menu_i+1;
 								menu_tmp_top.rewindDirectory();
 								for (menu_i=-1;menu_i<menu_selected;menu_i++) {
+									if (m.opened_file) m.opened_file.close();
 									m.opened_file=menu_tmp_top.openNextFile();
 								}
 								m.state=BOOK;
 							}
 							menu_i=0;
-							menu_tmp_next.close();
-							menu_tmp_top.close();
+							if (menu_tmp_next) menu_tmp_next.close();
+							if (menu_tmp_top) menu_tmp_top.close();
 							break;
 						}
 					} else {
+						/* Go up 1 directory*/
 						while((menu_c=m.working_path[m.working_path_len]!='/') && m.working_path_len>0) m.working_path[m.working_path_len--]='\0';
 						m.working_path_len++;
 						FAIL_DELAY(scr->clear(0x00), "SD INIT failed");
@@ -303,15 +323,17 @@ void run(void) {
 						changed=true;
 						menu_folder_changed=true;
 						menu_selected=0;
-						menu_tmp_next.close();
-						menu_tmp_top.close();
-						/* Go up 1 directory*/
 
+						if (menu_tmp_next) menu_tmp_next.close();
+						if (menu_tmp_top) menu_tmp_top.close();
 					}
 				}
 			}
 			break;
-		default:break;
+		default:
+			/* SOmething wacky happened....*/
+			m.state=MENU;
+			break;
 	}
 	delay(5);
 	cycles++;
