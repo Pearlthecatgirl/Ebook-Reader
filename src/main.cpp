@@ -50,7 +50,7 @@ using namespace std;
 		if (!(TEST_STATEMENT)) {\
 			if (!Serial) Serial.begin(115200);\
 			while (1) {\
-				Serial.printf("%s\n",FAILMSG);\
+				Serial.printf("%s, line(%d)\n",FAILMSG, __LINE__);\
 				delay(1000);\
 			} \
 		}\
@@ -59,9 +59,9 @@ using namespace std;
 typedef enum {BOOK, MENU, BAR} state_t;
 struct meta_t {
 	char working_path[MAX_WORKING_PATH_LEN];
-	size_t working_path_len;
+	size_t working_path_len, nth_file_from_top;
 
-	File working_dir;
+	File working_dir, opened_file;
 	uint8_t working_dir_count;
 	state_t state;
 } m;
@@ -149,75 +149,17 @@ void setup(void) {
 	memset(m.working_path, 0x00, MAX_WORKING_PATH_LEN);
 	m.working_path[0]='/';
 	m.working_path_len=1;
-	m.working_dir=SD.open(m.working_path);
+	//m.working_dir=SD.open(m.working_path);
 
 }
 
-//uint8_t menu(void) {
-//	static int selected=0, time=0;
-//	static bool changed=false;
-//
-//	//char *filepath="/";
-//	const size_t paddingsize=2;
-//	int i=0, page_max=0;
-//	File next;
-//
-//	if (changed && time > 15) {
-//		FAIL_DELAY(scr->clear(), "Clear\n");
-//		time=0;
-//	}
-//
-//	strncpy(m.working_path, filepath, strlen(filepath));
-//
-//	next=m.working_dir.openNextFile();
-//	while (next) {
-//		next=m.working_dir.openNextFile();
-//		page_max++;
-//	}
-//	m.working_dir.close();
-//
-//	m.working_dir=SD.open(m.working_path);
-//	next=m.working_dir.openNextFile();
-//	scr->nprintf(HEIGHT-1, 0, 0, BLACK, FONT_SEL_F(pearlbasic, 16), 16, (const char *)"%s/", m.working_dir.name()); /* Title */
-//	while (next) {
-//		if (selected==i) scr->printf(0, (i+paddingsize)*8, WHITE, FONT_SEL_F(pearlbasic, 8), 8, (const char *)"%s\n", next.name());
-//		else scr->printf(0, (i+paddingsize)*8, BLACK, FONT_SEL_F(pearlbasic, 8), 8, (const char *)"%s\n", next.name());
-//		next=m.working_dir.openNextFile();
-//		i++;
-//	}
-//	if (selected==i) scr->printf(0, (i+paddingsize)*8, WHITE, FONT_SEL_F(pearlbasic, 8), 8, (const char *)"../");
-//	else scr->printf(0, (i+paddingsize)*8, BLACK, FONT_SEL_F(pearlbasic, 8), 8, (const char *)"../");
-//	/* */
-//
-//	if (changed) {
-//		FAIL_DELAY(scr->partial_refresh(), "ref");
-//		time++;
-//	}
-//	changed=false;
-//
-//	if (digitalRead(LEFT_BTN)==LOW) {
-//		selected--;
-//		changed=true;
-//		Serial.printf("left\n");
-//	}
-//	if (digitalRead(RIGHT_BTN)==LOW) {
-//		selected++;
-//		changed=true;
-//		Serial.printf("right\n");
-//	}
-//	if (selected>page_max) selected=0;
-//	if (selected<0) selected=page_max;
-//}
-
  /* UC8253 Supports 460 lines max ->  using 8px font, 460 ~= 58 lines, uint8_t be sufficient
  * */
-
-
 size_t get_folder_count(void) {
 	File next, top;
 	size_t page_max=0;
 		
-	if (m.working_dir) m.working_dir.close();
+	//if (m.working_dir) m.working_dir.close();
 	top=SD.open(m.working_path);
 
 	next=top.openNextFile();
@@ -236,7 +178,7 @@ void menu_display(const uint8_t page_selected) {
 
 	uint8_t i=0;
 	File working_dir, next;
-	if (m.working_dir) m.working_dir.close();
+	//if (m.working_dir) m.working_dir.close();
 	working_dir=SD.open(m.working_path); /* defaults to / if failing */
 
 	scr->printf(0, 0, BLACK, FONT_SEL_F(pearlbasic, 16), 16, (const char *)"%s/", working_dir.name());
@@ -251,7 +193,7 @@ void menu_display(const uint8_t page_selected) {
 	else scr->printf(0, (i+paddingsize)*8, BLACK, FONT_SEL_F(pearlbasic, 8), 8, (const char *)"../");
 
 	if (time > 15) {
-		FAIL_DELAY(scr->full_refresh(), "Clear\n");
+		FAIL_DELAY(scr->full_refresh(), "full refresh\n");
 		time=0;
 	} else {
 		FAIL_DELAY(scr->partial_refresh(), "ref");
@@ -261,14 +203,24 @@ void menu_display(const uint8_t page_selected) {
 	working_dir.close();
 }
 
+/* State machine: transition table
+ * some pseudo code to show the state transition table
+ * MENU | Confirm (selected directory ? MENU : BOOK) 	| Left/Right (MENU)
+ * BOOK | Confirm (BAR) 	| Left/Right (BOOK)
+ * BAR	| Confirm (selected option is exit ? MENU : BOOK) 	| Left/Right (BAR) 
+ * */
 void run(void) {
 	/* Main */
 	static uint8_t nextkey=255; /* Start at an end */
-	static bool changed=false;
+	static bool changed=true;
 	static uint64_t cycles=0;
 	/* Menu */
 	static int menu_selected=0, menu_page_max=0;
 	static bool menu_folder_changed=true;
+	size_t menu_next_name_len=0;
+	File menu_tmp_top, menu_tmp_next;
+	int menu_i=0;
+	char menu_c=0x00;
 	/* Bar */
 
 	/* Book */
@@ -280,6 +232,7 @@ void run(void) {
 
 	if (cycles%30==0) {
 		//Serial.printf("%d, %d, %d, %d, %d, %d, %d, %d\n", buf[0], buf[1], buf[2], buf[3], buf[4], buf[5], buf[6], buf[7]);
+		//Serial.printf("time: %d, cycle: %d\n", millis(), cycles);
 	}
 	nextkey=bufpop();
 	switch(m.state) {
@@ -297,18 +250,63 @@ void run(void) {
 				changed=true;
 				Serial.printf("right\n");
 			}
-			//Serial.printf("1: %d, %d, %d\n", changed, menu_selected, menu_page_max);
-
 			if (menu_selected>menu_page_max) menu_selected=0;
 			if (menu_selected<0) menu_selected=menu_page_max;
 
 			if (nextkey!=CONFIRM_BTN && changed==true) {
-				Serial.printf("hi\n");
 				/* This should probably close all files beforehand? */
 				menu_display(menu_selected);
 				changed=false;
 			} else {
+				if (CONFIRM_BTN==nextkey) {
+					Serial.printf("%d\n", menu_selected);
+					/* Close all files prior. THis might be bad...*/
+					if (menu_tmp_top) menu_tmp_top.close();
+					if (menu_tmp_next) menu_tmp_next.close();
+					menu_tmp_top=SD.open(m.working_path);
+					for (menu_i=-1;menu_i<menu_selected;menu_i++) {
+						menu_tmp_next=menu_tmp_top.openNextFile();
+					}
 
+					if (menu_tmp_next) {
+						menu_next_name_len=strlen(menu_tmp_next.name());
+						if (menu_next_name_len+m.working_path_len>MAX_WORKING_PATH_LEN) {
+							Serial.printf("name is too long to add to path... create error here later");
+							while (1);;
+						} else {
+							if (menu_tmp_next.isDirectory()) {
+								strncpy((m.working_path+m.working_path_len), menu_tmp_next.name(), menu_next_name_len);
+								FAIL_DELAY(scr->clear(0x00), "SD INIT failed");
+								m.working_path_len=menu_next_name_len;
+								changed=true;
+								menu_folder_changed=true;
+							} else {
+								m.nth_file_from_top=menu_i+1;
+								menu_tmp_top.rewindDirectory();
+								for (menu_i=-1;menu_i<menu_selected;menu_i++) {
+									m.opened_file=menu_tmp_top.openNextFile();
+								}
+								m.state=BOOK;
+							}
+							menu_tmp_next.close();
+							menu_tmp_top.close();
+							break;
+						}
+					} else {
+						while((menu_c=m.working_path[m.working_path_len]!='/') && m.working_path_len>0) m.working_path[m.working_path_len--]='\0';
+
+						changed=true;
+						menu_folder_changed=true;
+						menu_tmp_next.close();
+						menu_tmp_top.close();
+						/* Go up 1 directory*/
+
+					}
+
+					//if (menu_tmp_next) Serial.printf("%s\n", menu_tmp_next.name());
+					//else Serial.printf("../\n");
+					//Serial.printf("end\n\n\n");
+				}
 			}
 			break;
 		default:break;
@@ -319,20 +317,4 @@ void run(void) {
 
 void loop(void) {
 	run();
-	//menu_display(0);
-	//delay(3000);
-	//menu_display(2);
-	//delay(3000);
-	//menu_display(2);
-	//delay(3000);
-	//menu_display(3);
-	//delay(3000);
-	//menu_display(4);
-	//delay(3000);
-	//menu_display(5);
-	//delay(3000);
-	//menu_display(6);
-	//delay(3000);
-	//menu_display(7);
-	//while (true);;
 }
