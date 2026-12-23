@@ -69,28 +69,61 @@ struct meta_t {
 UC8253 *scr=new UC8253(EP_SDA, EP_SCK, EP_CS, EP_DC, EP_RES, EP_BUSY, WIDTH, HEIGHT, EP_BAUD, new SPIClass(HSPI));
 SPIClass sdSPI(FSPI);
 
-volatile uint8_t input_queue[INPUT_QUEUE_SIZE];
-volatile size_t input_q_head, input_q_tail;
+#define INPUT_BUF_LEN 8
+static uint8_t buf[INPUT_BUF_LEN];
+static size_t bufhead, buftail;
+void bufpush(uint8_t value) {
+	/* Cannibalize the last input */
+	if ((buftail+1)%INPUT_BUF_LEN == bufhead) {
+		buf[(buftail)%INPUT_BUF_LEN]=value;
+	} else {
+		buf[(buftail++)%INPUT_BUF_LEN]=value;
+	}
+}
+
+#define DEBOUNCE_THRESHOLD 100
+void bufadd1(void) {
+	static long oldtime=millis(), newtime;
+	newtime=millis();
+	if ((millis()-oldtime)>DEBOUNCE_THRESHOLD) {
+		bufpush(1);
+		oldtime=newtime;
+	}
+}
+void bufadd2(void) {
+	static long oldtime=millis(), newtime;
+	newtime=millis();
+	if ((millis()-oldtime)>DEBOUNCE_THRESHOLD) {
+		bufpush(2);
+		oldtime=newtime;
+	}
+}
+void bufadd3(void) {
+	static long oldtime=millis(), newtime;
+	newtime=millis();
+	if ((millis()-oldtime)>DEBOUNCE_THRESHOLD) {
+		bufpush(3);
+		oldtime=newtime;
+	}
+}
+
+uint8_t bufpop(void) {
+	uint8_t opt;
+	/* empty q*/
+	if ((bufhead+1)%INPUT_BUF_LEN > buftail) {
+		return -1;
+	}
+	opt=buf[(bufhead)%INPUT_BUF_LEN];
+	buf[(bufhead++)%INPUT_BUF_LEN]=-1;
+	return opt;
+}
+
+
+
 
 void setup(void);
 //uint8_t menu(void);
 void loop(void);
-
-void iq_add_left(void);
-void iq_add_right(void);
-void iq_add_conf(void);
-void iq_add_val(uint8_t button);
-
-
-void iq_add_val(uint8_t button) {
-
-}
-
-void iq_add_left(void) {
-
-}
-void iq_add_right(void);
-void iq_add_conf(void);
 
 void setup(void) {
 	/* test for rotations */
@@ -100,6 +133,8 @@ void setup(void) {
 	attachInterrupt(digitalPinToInterrupt(LEFT_BTN), iq_add_left, RISING);
 	attachInterrupt(digitalPinToInterrupt(RIGHT_BTN), iq_add_right, RISING);
 	attachInterrupt(digitalPinToInterrupt(CONFIRM_BTN), iq_add_conf, RISING);
+
+
 
 	input_q_head=0;
 	input_q_tail=0;
