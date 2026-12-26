@@ -45,7 +45,7 @@ using namespace std;
 #define MAX_WORKING_PATH_LEN 256
 #define INPUT_QUEUE_SIZE 1
 #define MAX_PAGES 16
-#define PAGE_SIZE (WIDTH*HEIGHT)>>6
+#define PAGE_SIZE ((WIDTH*HEIGHT)>>6)
 
 #define FAIL_DELAY(TEST_STATEMENT, FAILMSG) \
 	do {\
@@ -71,7 +71,7 @@ struct meta_t {
 	int current_page;
 	char (pages[PAGE_SIZE])[MAX_PAGES];
 	
-	saveable_t instance;
+	//saveable_t instance;
 
 } m;
 
@@ -260,7 +260,7 @@ void menu_display(const uint8_t page_selected) {
 	working_dir.close();
 }
 
-size_t next(size_t current) {
+size_t next(const size_t current, const bool reverse) {
 	static char pagebuf[PAGE_SIZE+1];
 	size_t bw, bh, iw=0, ih=0;
 	size_t opt=0, tmp=0;
@@ -275,14 +275,15 @@ size_t next(size_t current) {
 	}
 
 	tmp=m.opened_file.position(); /* Save last state */
-	m.opened_file.seek(current);
-	
+	if (!reverse) m.opened_file.seek(current);
+	else m.opened_file.seek(current-PAGE_SIZE);
+
 	memset(pagebuf, (uint8_t)' ', PAGE_SIZE); /* need to clear with space otherwise 0 will end early, anything else might show up */
-	m.opened_file.(pagebuf, PAGE_SIZE);
+	m.opened_file.readBytes(pagebuf, PAGE_SIZE);
 	pagebuf[PAGE_SIZE]=(char)0; /* 0 index */
 
 	/* Translate from full buffer (maximum) to page (including space formatting) */
-	while ((c=(*(pagebuf+opt++)))!=0)  {
+	while ((c=(*(pagebuf+(reverse?(opt++):(opt--)))))!=0)  {
 		if (iw>=bw) {
 			iw=0;
 			ih++;
@@ -314,7 +315,7 @@ void run(void) {
 	static uint8_t nextkey;
 
 	/* Menu stuff */
-	static menu_selected=0;
+	static uint8_t menu_selected=0;
 
 	/* Bar stuff */
 
