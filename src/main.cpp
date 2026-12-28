@@ -35,7 +35,7 @@ using namespace std;
 
 #define WIDTH 		240
 #define HEIGHT 		416
-#define EP_BAUD 115200
+#define EP_BAUD 9600
 #define SPI_MAX_W_SPEED 20000000
 #define SPI_DATA_ORDER	MSBFIRST
 #define SPI_DATAMODE	SPI_MODE0
@@ -50,7 +50,7 @@ using namespace std;
 #define FAIL_DELAY(TEST_STATEMENT, FAILMSG) \
 	do {\
 		if (!(TEST_STATEMENT)) {\
-			if (!Serial) Serial.begin(115200);\
+			if (!Serial) Serial.begin(EP_BAUD);\
 			while (1) {\
 				Serial.printf("%s, line(%d)\n",FAILMSG, __LINE__);\
 				delay(1000);\
@@ -144,7 +144,7 @@ void loop(void);
 void setup(void) {
 	size_t i;
 	/* test for rotations */
-	Serial.begin(115200);
+	Serial.begin(EP_BAUD);
 	delay(1000);
 
 	attachInterrupt(digitalPinToInterrupt(LEFT_BTN), iq_add_left, RISING);
@@ -268,8 +268,9 @@ void menu_display(const uint8_t page_selected) {
 size_t next(const size_t current, const bool reverse, uint16_t font_size) {
 	static char pagebuf[PAGE_SIZE+1];
 	size_t bw, bh, iw=0, ih=0;
-	size_t opt=0, tmp=0;
-	char c='0';
+	size_t opt=0, tmp=0, wordsize;
+	char c='0', d=' ';
+	bool new_word;
 
 	if (scr->get_rotated()) {
 		bw=HEIGHT/font_size;
@@ -288,7 +289,23 @@ size_t next(const size_t current, const bool reverse, uint16_t font_size) {
 	pagebuf[PAGE_SIZE]=(char)0; /* 0 index */
 
 	/* Translate from full buffer (maximum) to page (including space formatting) */
+	wordsize=0;
+	new_word=true;
 	while ((c=(reverse ? (*(pagebuf-opt++)) : (*(pagebuf+opt++))))!=0)  {
+		if (c==' ' || c== '\n' || c=='\t' || c=='\r') {
+			new_word=true;
+			wordsize=0;
+		} else {
+			if (new_word) {
+				d=(reverse ? *(pagebuf-wordsize):*(pagebuf+wordsize));
+				while (d!=' ' && d!='\n' && d!='\r'&&d!='t'&&d!='\0') {
+					d=(reverse ? *(pagebuf-wordsize):*(pagebuf+wordsize));
+					wordsize++;
+				}
+				new_word=false;
+			}
+		}
+
 		if (iw>=bw) {
 			iw=0;
 			ih++;
@@ -296,7 +313,13 @@ size_t next(const size_t current, const bool reverse, uint16_t font_size) {
 		if (ih>=bh) goto end; /*end it all...*/
 		/* between ascii ! and ascii ~ are normal , */
 		if ((uint8_t)(c)>(uint8_t)' '&&(uint8_t)(c)<(uint8_t)'~') {
-			iw++;
+			if (wordsize+iw>=bw+1) {
+				iw=0;
+				ih++;
+			} else {
+				wordsize--;
+				iw++;
+			}
 		}
 		else {
 			switch (c) {
@@ -558,31 +581,46 @@ void loop(void) {
 
 	char page[PAGE_SIZE];
 	size_t d1, d2, d3;
+	//d2=next(d1, false, 16);
+	//d3=next(d2, false, 16);
+	//Serial.printf("%d\n", d1);
+	//Serial.printf("%d\n", d2);
+	//Serial.printf("%d\n", d3);
+
 	d1=next(0, false, 16);
-	d2=next(d1, false, 16);
-	d3=next(d2, false, 16);
-	Serial.printf("%d\n", d1);
-	Serial.printf("%d\n", d2);
-	Serial.printf("%d\n", d3);
 	memset(page, 0, PAGE_SIZE);
 	page[PAGE_SIZE-1]='\0';
 	m.opened_file.seek(0);
 	m.opened_file.readBytes(page, d1);
 	page[d1]='\0';
-	Serial.printf("%s", page);
-	scr->printf(0, 0, BLACK, FONT_SEL_F(pearlbasic, 16), 16, (const char *)"%s", page);
+	scr->printf_word(0, 0, BLACK, FONT_SEL_F(pearlbasic, 16), 16, (const char *)"%s", page);
 	scr_refresh_count();
 
 	while (bufpop()!=LEFT_BTN) ;;
+
+	d2=next(d1, false, 16);
+	memset(page, 0, PAGE_SIZE);
+	page[PAGE_SIZE-1]='\0';
 	m.opened_file.seek(d1);
 	m.opened_file.readBytes(page, d2);
 	page[d2]='\0';
+	scr->printf_word(0, 0, BLACK, FONT_SEL_F(pearlbasic, 16), 16, (const char *)"%s", page);
+	scr_refresh_count();
 
-	scr->clear(0x00);
-	scr->printf(0, 0, BLACK, FONT_SEL_F(pearlbasic, 16), 16, (const char *)"%s", page);
-	Serial.printf("\n%s", page);
-	FAIL_DELAY(scr->full_refresh(), "full refresh\n");
-	//scr_refresh_count();
+	while (bufpop()!=LEFT_BTN) ;;
+
+	d3=next(d2, false, 16);
+	memset(page, 0, PAGE_SIZE);
+	page[PAGE_SIZE-1]='\0';
+	m.opened_file.seek(d2);
+	m.opened_file.readBytes(page, d3);
+	page[d3]='\0';
+	scr->printf_word(0, 0, BLACK, FONT_SEL_F(pearlbasic, 16), 16, (const char *)"%s", page);
+	scr_refresh_count();
+
+
+
+
 
 	/*break*/ 
 	while (1);;
