@@ -184,6 +184,11 @@ void setup(void) {
 		m.reader_meta=SD.open("/.reader_meta", FILE_WRITE);
 		m.reader_meta.close(); 
 	}
+
+
+	/* tmp remove everything below this */
+	m.opened_file=SD.open("/1984.txt");
+	scr->clear(0x00);
 }
 
 /* UC8253 Supports 460 lines max ->  using 8px font, 460 ~= 58 lines, uint8_t be sufficient
@@ -260,18 +265,18 @@ void menu_display(const uint8_t page_selected) {
 	working_dir.close();
 }
 
-size_t next(const size_t current, const bool reverse) {
+size_t next(const size_t current, const bool reverse, uint16_t font_size) {
 	static char pagebuf[PAGE_SIZE+1];
 	size_t bw, bh, iw=0, ih=0;
 	size_t opt=0, tmp=0;
 	char c='0';
 
 	if (scr->get_rotated()) {
-		bw=HEIGHT;
-		bh=WIDTH;
+		bw=HEIGHT/font_size;
+		bh=WIDTH/font_size;
 	} else {
-		bw=WIDTH;
-		bh=HEIGHT;
+		bw=WIDTH/font_size;
+		bh=HEIGHT/font_size;
 	}
 
 	tmp=m.opened_file.position(); /* Save last state */
@@ -283,31 +288,37 @@ size_t next(const size_t current, const bool reverse) {
 	pagebuf[PAGE_SIZE]=(char)0; /* 0 index */
 
 	/* Translate from full buffer (maximum) to page (including space formatting) */
-	while ((c=(*(pagebuf+(reverse?(opt++):(opt--)))))!=0)  {
+	while ((c=(reverse ? (*(pagebuf-opt++)) : (*(pagebuf+opt++))))!=0)  {
 		if (iw>=bw) {
 			iw=0;
 			ih++;
 		}
 		if (ih>=bh) goto end; /*end it all...*/
 		/* between ascii ! and ascii ~ are normal , */
-		if ((uint8_t)(c)>(uint8_t)' ', (uint8_t)(c)<(uint8_t)'~') iw++;
+		if ((uint8_t)(c)>(uint8_t)' '&&(uint8_t)(c)<(uint8_t)'~') {
+			iw++;
+		}
 		else {
 			switch (c) {
 				case'\r': /* uh oh, this might fuk shit upp, treat as newline for now..*/
+					iw=0;
+					break;
 				case'\n':
 					iw=0;
 					ih++;
 					break;
 				case'\t': /*actually parse this later tho..*/
 					iw+=2;
-				default:break;
+				default:
+					iw++;
+					break;
 			}
 		}
 	}
 end:
 	/* restore the previous data? */
 	m.opened_file.seek(tmp);
-	return opt;
+	return opt-1;
 }
 
 void run(void) {
@@ -537,5 +548,42 @@ void run(void) {
 //}
 
 void loop(void) {
-	run();
+
+	//scr->clear(0x00);
+	//FAIL_DELAY(scr->full_refresh(), "full refresh\n");
+	//scr->printf(0, 0, BLACK, FONT_SEL_F(pearlbasic, 16), 16, (const char *)"1234567890123456789");
+	//FAIL_DELAY(scr->partial_refresh(), "ref");
+	////FAIL_DELAY(scr->full_refresh(), "full refresh\n");
+	//scr_refresh_count();
+
+	char page[PAGE_SIZE];
+	size_t d1, d2, d3;
+	d1=next(0, false, 16);
+	d2=next(d1, false, 16);
+	d3=next(d2, false, 16);
+	Serial.printf("%d\n", d1);
+	Serial.printf("%d\n", d2);
+	Serial.printf("%d\n", d3);
+	memset(page, 0, PAGE_SIZE);
+	page[PAGE_SIZE-1]='\0';
+	m.opened_file.seek(0);
+	m.opened_file.readBytes(page, d1);
+	page[d1]='\0';
+	Serial.printf("%s", page);
+	scr->printf(0, 0, BLACK, FONT_SEL_F(pearlbasic, 16), 16, (const char *)"%s", page);
+	scr_refresh_count();
+
+	while (bufpop()!=LEFT_BTN) ;;
+	m.opened_file.seek(d1);
+	m.opened_file.readBytes(page, d2);
+	page[d2]='\0';
+
+	scr->clear(0x00);
+	scr->printf(0, 0, BLACK, FONT_SEL_F(pearlbasic, 16), 16, (const char *)"%s", page);
+	Serial.printf("\n%s", page);
+	FAIL_DELAY(scr->full_refresh(), "full refresh\n");
+	//scr_refresh_count();
+
+	/*break*/ 
+	while (1);;
 }
